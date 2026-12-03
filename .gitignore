@@ -1,5 +1,4 @@
 .env
-PROJECT_CONTEXT.md
 .venv/
 __pycache__/
 *.pyc
