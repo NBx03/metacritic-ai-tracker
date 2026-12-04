@@ -1,9 +1,13 @@
 import json
 from pathlib import Path
 
+import httpx
+import pytest
+
 from app.services.youtube import (
     YouTubeLetsPlayService,
     YouTubeQuotaExceededError,
+    YouTubeServiceError,
     YouTubeVideoCandidate,
     filter_and_rank_candidates,
     is_valid_lets_play_candidate,
@@ -241,3 +245,74 @@ async def test_transcript_fallback_across_candidates_and_no_transcript(monkeypat
     assert res_none.video_url == "https://www.youtube.com/watch?v=vid_0"
     assert res_none.view_count == 10_000
     assert res_none.transcript_text is None
+
+
+async def test_youtube_api_http_errors_and_timeouts_fallback_to_ytdlp(monkeypatch) -> None:
+    search_fixture = _load_fixture("youtube_search_sample.json")
+    transcript_fixture = _load_fixture("youtube_transcript_sample.json")
+    expected_text = snippets_to_text(transcript_fixture["snippets_sample"])
+
+    service = YouTubeLetsPlayService(
+        api_key="fake-api-key",
+        ytdlp_proxy_url=None,
+        httpx_proxy_url=None,
+        min_pause_seconds=0.0,
+        max_pause_seconds=0.0,
+    )
+
+    async def timeout_api_search(query: str):
+        raise httpx.ReadTimeout("YouTube API timed out")
+
+    monkeypatch.setattr(service, "_search_via_youtube_api", timeout_api_search)
+    monkeypatch.setattr(
+        "app.services.youtube._run_ytdlp_search",
+        lambda query, **kwargs: search_fixture["Rayman Legends Retold"]["entries"],
+    )
+    monkeypatch.setattr(
+        "app.services.youtube._run_fetch_transcript",
+        lambda video_id, **kwargs: (expected_text, "en", True),
+    )
+
+    res = await service.fetch_game_lets_play("Rayman Legends Retold")
+    assert res.status == "ok"
+    assert res.source == "yt_dlp"
+
+
+async def test_long_video_without_subtitles_and_ytdlp_429_error(monkeypatch) -> None:
+    service = YouTubeLetsPlayService(
+        api_key="",
+        ytdlp_proxy_url=None,
+        min_pause_seconds=0.0,
+        max_pause_seconds=0.0,
+        max_transcript_candidates=2,
+    )
+
+    # 1. Long 2-hour video without subtitles returns no_transcript cleanly
+    long_candidates = [
+        {
+            "id": "long_no_sub",
+            "title": "Epic RPG 2-Hour Let's Play Part 1",
+            "duration": 7200,
+            "view_count": 50_000,
+        }
+    ]
+    monkeypatch.setattr(
+        "app.services.youtube._run_ytdlp_search",
+        lambda query, **kwargs: long_candidates,
+    )
+    monkeypatch.setattr(
+        "app.services.youtube._run_fetch_transcript",
+        lambda video_id, **kwargs: None,
+    )
+    res_no_sub = await service.fetch_game_lets_play("Epic RPG")
+    assert res_no_sub.status == "no_transcript"
+    assert res_no_sub.duration_seconds == 7200
+    assert res_no_sub.video_id == "long_no_sub"
+
+    # 2. yt-dlp 429/403 failure propagates as YouTubeServiceError
+    def raise_ytdlp_429(query: str, **kwargs):
+        raise YouTubeServiceError("yt-dlp search failed: HTTP Error 429: Too Many Requests")
+
+    monkeypatch.setattr("app.services.youtube._run_ytdlp_search", raise_ytdlp_429)
+    with pytest.raises(YouTubeServiceError, match="429"):
+        await service.fetch_game_lets_play("Epic RPG")

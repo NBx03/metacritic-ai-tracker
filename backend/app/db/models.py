@@ -90,6 +90,7 @@ class Game(Base):
     platforms: Mapped[list["GamePlatform"]] = relationship(
         back_populates="game",
         cascade="all, delete-orphan",
+        order_by="GamePlatform.id",
     )
 
     __table_args__ = (

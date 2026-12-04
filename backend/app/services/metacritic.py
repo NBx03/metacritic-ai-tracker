@@ -6,7 +6,7 @@ import time
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 from curl_cffi.requests import AsyncSession
 from pydantic import BaseModel, Field
@@ -109,6 +109,15 @@ def _parse_int_score(value: Any) -> int | None:
     return None
 
 
+def _safe_int(value: Any, default: int | None = None) -> int | None:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _parse_decimal_score(value: Any) -> Decimal | None:
     if value is None or isinstance(value, bool):
         return None
@@ -118,7 +127,10 @@ def _parse_decimal_score(value: Any) -> Decimal | None:
             return None
         value = cleaned
     try:
-        dec = Decimal(str(value)).quantize(Decimal("0.1"))
+        dec = Decimal(str(value))
+        if not dec.is_finite():
+            return None
+        dec = dec.quantize(Decimal("0.1"))
         return dec if dec >= Decimal("0.0") else None
     except (InvalidOperation, ValueError):
         return None
@@ -223,7 +235,7 @@ def parse_finder_page(
 ) -> FinderPage:
     data = payload.get("data") or {}
     raw_items = data.get("items") or []
-    total_results = int(data.get("totalResults") or 0)
+    total_results = max(0, _safe_int(data.get("totalResults"), default=0) or 0)
 
     items: list[FinderGameItem] = []
     for raw in raw_items:
@@ -276,9 +288,14 @@ def parse_user_stats(
     if not isinstance(item, dict):
         return None, 0, None, None
 
-    review_count = int(item.get("reviewCount") or 0)
+    review_count = max(0, _safe_int(item.get("reviewCount"), default=0) or 0)
     raw_score = item.get("score")
-    userscore = _parse_decimal_score(raw_score) if review_count > 0 else None
+    parsed_score = _parse_decimal_score(raw_score) if review_count > 0 else None
+    userscore = (
+        parsed_score
+        if parsed_score is not None and parsed_score <= Decimal("10.0")
+        else None
+    )
 
     platform_slug: str | None = None
     raw_url = item.get("url")
@@ -288,13 +305,7 @@ def parse_user_stats(
         if platform_vals and platform_vals[0].strip():
             platform_slug = platform_vals[0].strip()
 
-    related_game_id: int | None = None
-    raw_id = item.get("id")
-    if raw_id is not None:
-        try:
-            related_game_id = int(raw_id)
-        except (TypeError, ValueError):
-            related_game_id = None
+    related_game_id = _safe_int(item.get("id"))
 
     return userscore, review_count, platform_slug, related_game_id
 
@@ -323,8 +334,7 @@ def parse_game_detail(
         critic_summary = raw_platform.get("criticScoreSummary") or {}
         metascore = _parse_int_score(critic_summary.get("score"))
         is_lead = bool(raw_platform.get("isLeadPlatform"))
-        related_id_raw = raw_platform.get("relatedGameId")
-        related_id = int(related_id_raw) if related_id_raw is not None else None
+        related_id = _safe_int(raw_platform.get("relatedGameId"))
 
         p_userscore: Decimal | None = None
         if userscore is not None and (
@@ -352,7 +362,7 @@ def parse_game_detail(
         if platform_metascores
         else _parse_int_score(root_critic.get("score"))
     )
-    critic_reviews_count = int(root_critic.get("reviewCount") or 0)
+    critic_reviews_count = max(0, _safe_int(root_critic.get("reviewCount"), default=0) or 0)
 
     platform_userscores = [p.userscore for p in platforms if p.userscore is not None]
     max_userscore = max(platform_userscores) if platform_userscores else userscore
@@ -388,7 +398,7 @@ def parse_reviews_page(payload: dict[str, Any]) -> tuple[list[MetacriticReview],
     """
     data = payload.get("data") or {}
     raw_items = data.get("items") or []
-    total_results = int(data.get("totalResults") or 0)
+    total_results = max(0, _safe_int(data.get("totalResults"), default=0) or 0)
 
     reviews: list[MetacriticReview] = []
     for raw in raw_items:
@@ -432,15 +442,24 @@ class MetacriticClient:
         self,
         *,
         proxy_url: str | None = None,
-        min_pause_seconds: float = 0.8,
-        max_pause_seconds: float = 1.5,
+        min_pause_seconds: float | None = None,
+        max_pause_seconds: float | None = None,
         max_retries: int = 3,
         backoff_base_seconds: float = 2.0,
         timeout_seconds: float = 25.0,
     ) -> None:
         self._proxy_url = proxy_url if proxy_url is not None else settings.get_metacritic_proxy()
-        self._min_pause = min_pause_seconds
-        self._max_pause = max(max_pause_seconds, min_pause_seconds)
+        default_min = max(0.0, settings.REQUEST_PAUSE_SECONDS - settings.REQUEST_JITTER_SECONDS)
+        default_max = max(
+            default_min,
+            settings.REQUEST_PAUSE_SECONDS + settings.REQUEST_JITTER_SECONDS,
+        )
+        self._min_pause = default_min if min_pause_seconds is None else max(0.0, min_pause_seconds)
+        self._max_pause = (
+            max(default_max, self._min_pause)
+            if max_pause_seconds is None
+            else max(max_pause_seconds, self._min_pause)
+        )
         self._max_retries = max_retries
         self._backoff_base = backoff_base_seconds
         self._timeout = timeout_seconds
@@ -511,11 +530,11 @@ class MetacriticClient:
                 )
                 if attempt < self._max_retries:
                     retry_after = response.headers.get("retry-after")
-                    delay = (
-                        float(retry_after)
-                        if retry_after and retry_after.isdigit()
-                        else self._backoff_base * (2**attempt)
-                    )
+                    max_retry_wait = min(30.0, float(max(1, settings.RATE_LIMIT_COOLDOWN_SECONDS)))
+                    if retry_after and retry_after.strip().isdigit():
+                        delay = min(float(retry_after.strip()), max_retry_wait)
+                    else:
+                        delay = self._backoff_base * (2**attempt)
                     await asyncio.sleep(delay + random.uniform(0.1, 0.6))
                     continue
                 raise last_error
@@ -523,7 +542,15 @@ class MetacriticClient:
             if response.status_code >= 400:
                 raise MetacriticClientError(f"HTTP {response.status_code} from {url}")
 
-            return response.json()
+            try:
+                return response.json()
+            except Exception as exc:
+                last_error = MetacriticClientError(f"Invalid JSON from {url}: {exc}")
+                if attempt < self._max_retries:
+                    delay = self._backoff_base * (2**attempt) + random.uniform(0.1, 0.5)
+                    await asyncio.sleep(delay)
+                    continue
+                raise last_error from exc
 
         raise MetacriticClientError(f"Exhausted retries for {url}: {last_error}")
 
@@ -554,8 +581,13 @@ class MetacriticClient:
         return parse_finder_page(payload or {}, page=page, page_size=page_size, offset=offset)
 
     async def fetch_game_detail(self, slug: str) -> MetacriticGameDetail:
-        game_url = f"{METACRITIC_BACKEND_BASE}/games/metacritic/{slug}/web"
-        user_stats_url = f"{METACRITIC_BACKEND_BASE}/reviews/metacritic/user/games/{slug}/stats/web"
+        encoded_slug = quote(slug.strip(), safe="")
+        if not encoded_slug:
+            raise ValueError("slug must not be empty")
+        game_url = f"{METACRITIC_BACKEND_BASE}/games/metacritic/{encoded_slug}/web"
+        user_stats_url = (
+            f"{METACRITIC_BACKEND_BASE}/reviews/metacritic/user/games/{encoded_slug}/stats/web"
+        )
 
         game_payload = await self._get_json(game_url)
         user_stats_payload = await self._get_json(user_stats_url, allow_404=True)
@@ -569,7 +601,10 @@ class MetacriticClient:
         limit: int = 40,
         page_size: int = 50,
     ) -> list[MetacriticReview]:
-        url = f"{METACRITIC_BACKEND_BASE}/reviews/metacritic/{review_type}/games/{slug}/web"
+        encoded_slug = quote(slug.strip(), safe="")
+        if not encoded_slug:
+            return []
+        url = f"{METACRITIC_BACKEND_BASE}/reviews/metacritic/{review_type}/games/{encoded_slug}/web"
         collected: list[MetacriticReview] = []
         offset = 0
 

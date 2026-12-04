@@ -5,7 +5,9 @@ import hashlib
 import logging
 import os
 import tempfile
+import weakref
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from curl_cffi.requests import AsyncSession
 
@@ -34,7 +36,7 @@ EXT_TO_CONTENT_TYPE: dict[str, str] = {
 }
 
 _download_semaphore = asyncio.Semaphore(2)
-_key_locks: dict[str, asyncio.Lock] = {}
+_key_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
 def cover_cache_key(cover_url: str) -> str:
@@ -82,6 +84,10 @@ async def get_or_fetch_cover(
     cache_dir: Path | None = None,
 ) -> tuple[Path, str] | None:
     """Return (path, media_type) from disk cache or download once with concurrency limits."""
+    parsed = urlsplit(cover_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+
     target_dir = cache_dir or Path(settings.COVERS_CACHE_DIR)
     key = cover_cache_key(cover_url)
 
@@ -89,7 +95,10 @@ async def get_or_fetch_cover(
     if cached is not None:
         return cached
 
-    lock = _key_locks.setdefault(key, asyncio.Lock())
+    lock = _key_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _key_locks[key] = lock
     async with lock:
         cached = find_cached_cover(target_dir, key)
         if cached is not None:

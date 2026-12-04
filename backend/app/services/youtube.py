@@ -277,6 +277,7 @@ def _build_ytdlp_opts(
     proxy_url: str | None,
     cookies_file: str | None,
     extract_flat: bool,
+    timeout_seconds: float = 25.0,
 ) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
@@ -284,6 +285,7 @@ def _build_ytdlp_opts(
         "skip_download": True,
         "ignoreerrors": True,
         "noplaylist": True,
+        "socket_timeout": timeout_seconds,
     }
     if extract_flat:
         opts["extract_flat"] = True
@@ -300,10 +302,19 @@ def _run_ytdlp_search(
     limit: int,
     proxy_url: str | None,
     cookies_file: str | None,
+    timeout_seconds: float = 25.0,
 ) -> list[dict[str, Any]]:
-    opts = _build_ytdlp_opts(proxy_url=proxy_url, cookies_file=cookies_file, extract_flat=True)
-    with YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+    opts = _build_ytdlp_opts(
+        proxy_url=proxy_url,
+        cookies_file=cookies_file,
+        extract_flat=True,
+        timeout_seconds=timeout_seconds,
+    )
+    try:
+        with YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+    except Exception as exc:
+        raise YouTubeServiceError(f"yt-dlp search failed: {exc}") from exc
     if not isinstance(info, dict):
         return []
     entries = info.get("entries") or []
@@ -315,10 +326,20 @@ def _run_ytdlp_extract_info(
     *,
     proxy_url: str | None,
     cookies_file: str | None,
+    timeout_seconds: float = 25.0,
 ) -> dict[str, Any] | None:
-    opts = _build_ytdlp_opts(proxy_url=proxy_url, cookies_file=cookies_file, extract_flat=False)
-    with YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    opts = _build_ytdlp_opts(
+        proxy_url=proxy_url,
+        cookies_file=cookies_file,
+        extract_flat=False,
+        timeout_seconds=timeout_seconds,
+    )
+    try:
+        with YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as exc:
+        logger.warning("yt-dlp extract_info failed for %s: %s", url, exc)
+        return None
     return info if isinstance(info, dict) else None
 
 
@@ -327,8 +348,11 @@ def _run_fetch_transcript(
     *,
     proxy_url: str | None,
     languages: tuple[str, ...],
+    timeout_seconds: float = 25.0,
 ) -> tuple[str, str, bool] | None:
-    with cffi_requests.Session(impersonate="chrome", proxy=proxy_url) as session:
+    with cffi_requests.Session(
+        impersonate="chrome", proxy=proxy_url, timeout=timeout_seconds
+    ) as session:
         api = YouTubeTranscriptApi(http_client=session)
         try:
             transcript_list = api.list(video_id)
@@ -356,8 +380,8 @@ class YouTubeLetsPlayService:
         cookies_file: str | None = None,
         ytdlp_proxy_url: str | None = None,
         httpx_proxy_url: str | None = None,
-        min_pause_seconds: float = 0.8,
-        max_pause_seconds: float = 1.5,
+        min_pause_seconds: float | None = None,
+        max_pause_seconds: float | None = None,
         search_limit: int = DEFAULT_SEARCH_LIMIT,
         min_duration_seconds: int = DEFAULT_MIN_DURATION_SECONDS,
         max_transcript_chars: int = DEFAULT_MAX_TRANSCRIPT_CHARS,
@@ -379,8 +403,17 @@ class YouTubeLetsPlayService:
             if httpx_proxy_url is not None
             else settings.get_youtube_proxy(remote_dns=False)
         )
-        self._min_pause = min_pause_seconds
-        self._max_pause = max(max_pause_seconds, min_pause_seconds)
+        default_min = max(0.0, settings.REQUEST_PAUSE_SECONDS - settings.REQUEST_JITTER_SECONDS)
+        default_max = max(
+            default_min,
+            settings.REQUEST_PAUSE_SECONDS + settings.REQUEST_JITTER_SECONDS,
+        )
+        self._min_pause = default_min if min_pause_seconds is None else max(0.0, min_pause_seconds)
+        self._max_pause = (
+            max(default_max, self._min_pause)
+            if max_pause_seconds is None
+            else max(max_pause_seconds, self._min_pause)
+        )
         self._search_limit = search_limit
         self._min_duration_seconds = min_duration_seconds
         self._max_transcript_chars = max_transcript_chars
@@ -474,6 +507,7 @@ class YouTubeLetsPlayService:
             limit=self._search_limit,
             proxy_url=self._ytdlp_proxy_url,
             cookies_file=self._cookies_file,
+            timeout_seconds=self._timeout,
         )
         return parse_ytdlp_entries(raw_entries)
 
@@ -486,16 +520,21 @@ class YouTubeLetsPlayService:
             candidate.url,
             proxy_url=self._ytdlp_proxy_url,
             cookies_file=self._cookies_file,
+            timeout_seconds=self._timeout,
         )
         if not info:
             return candidate
 
         channel = _clean_str(info.get("channel") or info.get("uploader")) or candidate.channel
+        parsed_views = _to_int(info.get("view_count"))
+        parsed_duration = _to_int(info.get("duration"))
         return candidate.model_copy(
             update={
                 "channel": channel,
-                "view_count": _to_int(info.get("view_count")) or candidate.view_count,
-                "duration_seconds": _to_int(info.get("duration")) or candidate.duration_seconds,
+                "view_count": parsed_views if parsed_views is not None else candidate.view_count,
+                "duration_seconds": (
+                    parsed_duration if parsed_duration is not None else candidate.duration_seconds
+                ),
                 "live_status": (
                     str(info["live_status"]).strip()
                     if isinstance(info.get("live_status"), str)
@@ -511,6 +550,7 @@ class YouTubeLetsPlayService:
             video_id,
             proxy_url=self._ytdlp_proxy_url,
             languages=self._languages,
+            timeout_seconds=self._timeout,
         )
 
     async def _search_candidates(
@@ -523,8 +563,8 @@ class YouTubeLetsPlayService:
             try:
                 raw_candidates = await self._search_via_youtube_api(query)
                 source = "youtube_api"
-            except YouTubeQuotaExceededError:
-                logger.warning("YouTube Data API quota exceeded; falling back to yt-dlp")
+            except (YouTubeQuotaExceededError, httpx.HTTPError) as exc:
+                logger.warning("YouTube Data API search failed (%s); falling back to yt-dlp", exc)
                 raw_candidates = await self._search_via_ytdlp(query)
                 source = "yt_dlp"
         else:

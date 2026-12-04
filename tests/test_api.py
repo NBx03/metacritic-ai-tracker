@@ -17,7 +17,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import settings
 from app.db.models import CrawlRun, Game, GamePlatform
 from app.db.session import get_db
-from app.main import app
+from app.main import _scheduled_crawl_job, app
 from app.services.llm import SummaryResult, compute_input_hash
 from app.services.metacritic import (
     FinderGameItem,
@@ -474,4 +474,229 @@ async def test_crawler_sse_events_initial_snapshot_and_logs(
     finally:
         app.state.sse_max_events = None
 
+    assert orch.monitor.subscriber_count == 0
+
+
+async def test_games_multi_platform_tbd_search_escaping_and_input_bounds(
+    api_client: tuple[httpx.AsyncClient, async_sessionmaker[AsyncSession], FakeClock],
+) -> None:
+    client, session_factory, _ = api_client
+
+    async with session_factory() as s:
+        multi = Game(
+            slug="multi-platform-hit",
+            title="100% Real_Game Multi",
+            cover_url=None,
+            video_url=None,
+            release_date=date(2026, 5, 10),
+            max_metascore=88,
+            max_userscore=Decimal("7.9"),
+            critic_summary_status="insufficient_data",
+            user_summary_status="insufficient_data",
+            youtube_summary_status="no_transcript",
+            platforms=[
+                GamePlatform(
+                    platform_name="PC",
+                    platform_slug="pc",
+                    metascore=88,
+                    userscore=Decimal("7.9"),
+                ),
+                GamePlatform(
+                    platform_name="PlayStation 5",
+                    platform_slug="playstation-5",
+                    metascore=86,
+                    userscore=None,
+                ),
+                GamePlatform(
+                    platform_name="Xbox Series X",
+                    platform_slug="xbox-series-x",
+                    metascore=85,
+                    userscore=None,
+                ),
+                GamePlatform(
+                    platform_name="Nintendo Switch",
+                    platform_slug="nintendo-switch",
+                    metascore=81,
+                    userscore=None,
+                ),
+                GamePlatform(
+                    platform_name="PlayStation 4",
+                    platform_slug="playstation-4",
+                    metascore=80,
+                    userscore=None,
+                ),
+                GamePlatform(
+                    platform_name="Xbox One",
+                    platform_slug="xbox-one",
+                    metascore=79,
+                    userscore=None,
+                ),
+            ],
+        )
+        tbd = Game(
+            slug="tbd-switch-game",
+            title="TBD Switch Title",
+            cover_url=None,
+            video_url=None,
+            release_date=None,
+            max_metascore=None,
+            max_userscore=None,
+            platforms=[
+                GamePlatform(
+                    platform_name="Nintendo Switch",
+                    platform_slug="nintendo-switch",
+                    metascore=None,
+                    userscore=None,
+                )
+            ],
+        )
+        s.add_all([multi, tbd])
+        await s.commit()
+
+    # 6-platform game appears once without duplication; tbd stays last in both orders
+    for order in ("desc", "asc"):
+        resp = await client.get("/api/games", params={"sort_by": "userscore", "sort_order": order})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 2
+        assert [g["slug"] for g in body["items"]] == ["multi-platform-hit", "tbd-switch-game"]
+        assert len(body["items"][0]["platforms"]) == 6
+
+    # Platform filter on non-lead platform falls back to max_userscore, tbd stays last in asc & desc
+    for order in ("desc", "asc"):
+        resp_sw = await client.get(
+            "/api/games",
+            params={"platform": "nintendo-switch", "sort_by": "userscore", "sort_order": order},
+        )
+        assert resp_sw.status_code == 200
+        assert [g["slug"] for g in resp_sw.json()["items"]] == [
+            "multi-platform-hit",
+            "tbd-switch-game",
+        ]
+
+    # ILIKE wildcard escaping: '%' and '_' must match literally, not every row
+    resp_pct = await client.get("/api/games", params={"q": "%"})
+    assert resp_pct.status_code == 200
+    assert [g["slug"] for g in resp_pct.json()["items"]] == ["multi-platform-hit"]
+
+    resp_under = await client.get("/api/games", params={"q": "Real_Game"})
+    assert resp_under.status_code == 200
+    assert [g["slug"] for g in resp_under.json()["items"]] == ["multi-platform-hit"]
+
+    resp_no_match = await client.get("/api/games", params={"q": "Switch_Title"})
+    assert resp_no_match.status_code == 200
+    assert resp_no_match.json()["total"] == 0
+
+    # Cover 404 when cover_url is None, and detail has all 6 platforms + null video_url
+    assert (await client.get("/api/games/multi-platform-hit/cover")).status_code == 404
+    detail = (await client.get("/api/games/multi-platform-hit")).json()
+    assert len(detail["platforms"]) == 6
+    assert detail["video_url"] is None
+
+    # Malformed slugs -> 404 without 500
+    assert (await client.get("/api/games/weird!@%23$%5E*")).status_code == 404
+    assert (await client.get("/api/games/..%2F..%2Fetc%2Fpasswd")).status_code == 404
+    assert (await client.get("/api/games/bad..slug/cover")).status_code == 404
+
+    # Boundary validation (422)
+    assert (await client.get("/api/games", params={"page": 0})).status_code == 422
+    assert (await client.get("/api/games", params={"page": 1000000})).status_code == 422
+    assert (await client.get("/api/games", params={"page_size": 0})).status_code == 422
+    assert (await client.get("/api/games", params={"page_size": 101})).status_code == 422
+    assert (await client.post("/api/crawler/run?limit=0")).status_code == 422
+    assert (await client.post("/api/crawler/run?limit=-5")).status_code == 422
+
+
+async def test_scheduler_vs_manual_race_stale_recovery_and_sse_heartbeat_disconnect(
+    api_client: tuple[httpx.AsyncClient, async_sessionmaker[AsyncSession], FakeClock],
+) -> None:
+    client, session_factory, clock = api_client
+
+    mc = FakeMetacriticClient(
+        new_releases_items=[FinderGameItem(slug="sched-game", title="Sched Game")],
+    )
+    mc.release_event = asyncio.Event()
+    orch = CrawlOrchestrator(
+        session_factory=session_factory,
+        metacritic_client=mc,
+        youtube_service=FakeYouTubeService(),
+        llm_service=FakeLLMService(),
+        stale_run_minutes=25,
+        manual_cooldown_seconds=90,
+        now_fn=clock,
+    )
+    app.state.orchestrator = orch
+
+    # 1. Stale 'running' row in DB gets auto-recovered by POST /api/crawler/run
+    async with session_factory() as s:
+        s.add(
+            CrawlRun(
+                status="running",
+                trigger="scheduler",
+                mode="new_releases",
+                started_at=clock() - timedelta(minutes=35),
+            )
+        )
+        await s.commit()
+
+    # 2. If manual trigger reserved the slot, scheduler job must skip immediately
+    app.state.crawl_reserved = True
+    await _scheduled_crawl_job(app)
+    assert not mc.started_event.is_set()
+    app.state.crawl_reserved = False
+
+    # 3. When scheduler job is actively running, manual POST returns 409
+    sched_task = asyncio.create_task(_scheduled_crawl_job(app))
+    await mc.started_event.wait()
+    resp_409 = await client.post("/api/crawler/run")
+    assert resp_409.status_code == 409
+
+    mc.release_event.set()
+    await sched_task
+
+    # 4. SSE emits heartbeat ': ping' when idle and unsubscribes cleanly
+    app.state.sse_heartbeat_seconds = 0.05
+    app.state.sse_max_heartbeats = 1
+    try:
+        async with client.stream("GET", "/api/crawler/events") as response:
+            assert response.status_code == 200
+            seen_ping = False
+            async for line in response.aiter_lines():
+                if line == ": ping":
+                    seen_ping = True
+            assert seen_ping is True
+    finally:
+        app.state.sse_heartbeat_seconds = 15.0
+        app.state.sse_max_heartbeats = None
+
+    assert orch.monitor.subscriber_count == 0
+
+    # 5. Direct disconnect check: if client disconnects mid-stream, subscription is released
+    from starlette.requests import Request
+
+    from app.api.crawler import stream_crawler_events
+
+    disconnect_checks = 0
+
+    async def fake_receive() -> dict[str, Any]:
+        return {"type": "http.disconnect"}
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/crawler/events",
+        "headers": [],
+        "app": app,
+    }
+    req = Request(scope, receive=fake_receive)
+
+    async def _is_disconnected_after_snapshot() -> bool:
+        nonlocal disconnect_checks
+        disconnect_checks += 1
+        return disconnect_checks > 1
+
+    req.is_disconnected = _is_disconnected_after_snapshot  # type: ignore[method-assign]
+    resp = await stream_crawler_events(req)
+    chunks = [chunk async for chunk in resp.body_iterator]
+    assert len(chunks) == 1
     assert orch.monitor.subscriber_count == 0

@@ -6,8 +6,11 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from app.services.metacritic import (
     MetacriticClient,
+    MetacriticClientError,
     parse_finder_page,
     parse_game_detail,
     parse_reviews_page,
@@ -178,3 +181,116 @@ async def test_client_retries_on_429_and_throttles() -> None:
     assert calls[1] - calls[0] >= 0.04
     assert calls[2] - calls[1] >= 0.04
     await client.close()
+
+
+async def test_client_handles_403_timeout_and_invalid_json() -> None:
+    # 1. 403 Forbidden fails fast with MetacriticClientError
+    class ForbiddenSession:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def get(self, url: str, params: dict | None = None) -> SimpleNamespace:
+            self.calls += 1
+            return SimpleNamespace(status_code=403, headers={})
+
+        async def close(self) -> None:
+            return None
+
+    client_403 = MetacriticClient(
+        proxy_url="",
+        min_pause_seconds=0.0,
+        max_pause_seconds=0.0,
+        max_retries=2,
+        backoff_base_seconds=0.0,
+    )
+    forbidden_sess = ForbiddenSession()
+    client_403._session = forbidden_sess  # type: ignore[assignment]
+    with pytest.raises(MetacriticClientError, match="HTTP 403"):
+        await client_403.fetch_game_detail("blocked-game")
+    assert forbidden_sess.calls == 1
+    await client_403.close()
+
+    # 2. 200 OK with HTML challenge / non-JSON retries and raises MetacriticClientError
+    class HtmlSession:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def get(self, url: str, params: dict | None = None) -> SimpleNamespace:
+            self.calls += 1
+
+            def _bad_json():
+                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+            return SimpleNamespace(status_code=200, headers={}, json=_bad_json)
+
+        async def close(self) -> None:
+            return None
+
+    client_html = MetacriticClient(
+        proxy_url="",
+        min_pause_seconds=0.0,
+        max_pause_seconds=0.0,
+        max_retries=1,
+        backoff_base_seconds=0.0,
+    )
+    html_sess = HtmlSession()
+    client_html._session = html_sess  # type: ignore[assignment]
+    with pytest.raises(MetacriticClientError, match="Invalid JSON"):
+        await client_html.fetch_new_releases(limit=5)
+    assert html_sess.calls == 2
+    await client_html.close()
+
+    # 3. Network timeout retries and raises MetacriticClientError
+    class TimeoutSession:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def get(self, url: str, params: dict | None = None) -> SimpleNamespace:
+            self.calls += 1
+            raise TimeoutError("timed out")
+
+        async def close(self) -> None:
+            return None
+
+    client_to = MetacriticClient(
+        proxy_url="",
+        min_pause_seconds=0.0,
+        max_pause_seconds=0.0,
+        max_retries=1,
+        backoff_base_seconds=0.0,
+    )
+    to_sess = TimeoutSession()
+    client_to._session = to_sess  # type: ignore[assignment]
+    with pytest.raises(MetacriticClientError, match="Request failed"):
+        await client_to.fetch_browse_new(page=1)
+    assert to_sess.calls == 2
+    await client_to.close()
+
+
+def test_parse_game_detail_five_plus_platforms_and_non_numeric_fields() -> None:
+    payload = {
+        "data": {
+            "item": {
+                "slug": "five-plus-game",
+                "title": "Five Plus Game",
+                "criticScoreSummary": {"score": "tbd", "reviewCount": "tbd"},
+                "platforms": [
+                    {
+                        "name": f"Platform {i}",
+                        "slug": f"platform-{i}",
+                        "relatedGameId": "" if i == 0 else str(100 + i),
+                        "isLeadPlatform": i == 1,
+                        "criticScoreSummary": {"score": 80 + i if i < 3 else "tbd"},
+                    }
+                    for i in range(6)
+                ],
+            }
+        }
+    }
+    user_stats = {"data": {"item": {"score": "Infinity", "reviewCount": "tbd", "id": "bad"}}}
+    detail = parse_game_detail(payload, user_stats)
+    assert len(detail.platforms) == 6
+    assert detail.max_metascore == 82
+    assert detail.max_userscore is None
+    assert detail.critic_reviews_count == 0
+    assert detail.user_reviews_count == 0

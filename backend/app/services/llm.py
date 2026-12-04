@@ -16,7 +16,7 @@ from openai import (
     AsyncOpenAI,
     RateLimitError,
 )
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app.core.config import settings
 
@@ -47,8 +47,8 @@ class LLMServiceError(RuntimeError):
 
 
 class ReviewSummaryPayload(BaseModel):
-    likes: list[str] = Field(min_length=1, max_length=5)
-    dislikes: list[str] = Field(min_length=1, max_length=5)
+    likes: list[str] = Field(default_factory=list, max_length=5)
+    dislikes: list[str] = Field(default_factory=list, max_length=5)
     summary: str = Field(min_length=1)
 
     @field_validator("likes", "dislikes", mode="before")
@@ -56,7 +56,11 @@ class ReviewSummaryPayload(BaseModel):
     def _clean_bullets(cls, value: Any) -> list[str]:
         if not isinstance(value, list):
             raise ValueError("Expected a list of strings")
-        cleaned = [" ".join(str(item).split()) for item in value if str(item).strip()]
+        cleaned = [
+            " ".join(str(item).split())
+            for item in value
+            if item is not None and not isinstance(item, (dict, list)) and str(item).strip()
+        ]
         return cleaned[:5]
 
     @field_validator("summary", mode="before")
@@ -65,6 +69,12 @@ class ReviewSummaryPayload(BaseModel):
         if not isinstance(value, str):
             raise ValueError("Expected summary string")
         return " ".join(value.split())
+
+    @model_validator(mode="after")
+    def _require_any_bullet(self) -> ReviewSummaryPayload:
+        if not self.likes and not self.dislikes:
+            raise ValueError("At least one like or dislike bullet is required")
+        return self
 
 
 class SummaryResult(BaseModel):

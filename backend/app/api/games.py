@@ -25,20 +25,26 @@ from app.services.similarity import find_similar_games
 router = APIRouter(prefix="/api", tags=["games"])
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @router.get("/games", response_model=GameListResponse)
 async def list_games(
-    q: str | None = Query(default=None, description="Search by game title"),
-    platform: str | None = Query(default=None, description="Filter by platform_slug"),
+    q: str | None = Query(default=None, max_length=200, description="Search by game title"),
+    platform: str | None = Query(
+        default=None, max_length=128, description="Filter by platform_slug"
+    ),
     sort_by: Literal["metascore", "userscore", "release_date"] = Query(default="metascore"),
     sort_order: Literal["desc", "asc"] = Query(default="desc"),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=100_000),
     page_size: int = Query(default=20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ) -> GameListResponse:
     filters = []
     cleaned_query = q.strip() if q else ""
     if cleaned_query:
-        filters.append(Game.title.ilike(f"%{cleaned_query}%"))
+        filters.append(Game.title.ilike(f"%{_escape_like(cleaned_query)}%", escape="\\"))
 
     cleaned_platform = platform.strip() if platform else ""
 

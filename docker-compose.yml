@@ -1,8 +1,15 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: metacritic_postgres
     restart: unless-stopped
+    mem_limit: 384m
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -22,8 +29,9 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: metacritic_backend
     restart: unless-stopped
+    mem_limit: 512m
+    logging: *default-logging
     env_file:
       - .env
     environment:
@@ -45,10 +53,11 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
-    container_name: metacritic_frontend
     restart: unless-stopped
+    mem_limit: 64m
+    logging: *default-logging
     ports:
-      - "${APP_PORT:-8080}:80"
+      - "127.0.0.1:${APP_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy

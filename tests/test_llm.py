@@ -3,10 +3,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
-from openai import APIConnectionError, InternalServerError
+import pytest
+from openai import APIConnectionError, APIStatusError, APITimeoutError, InternalServerError
 
 from app.services.llm import (
     LLMService,
+    LLMServiceError,
+    ReviewSummaryPayload,
     compute_input_hash,
     truncate_text_items,
 )
@@ -204,3 +207,92 @@ async def test_create_embedding_success_and_failure_returns_none() -> None:
     vec_failed = await service.create_embedding("Elden Ring action RPG")
     assert vec_failed is None
     await service.close()
+
+
+async def test_truncated_json_and_deepseek_timeout_or_402_fallbacks_to_openrouter() -> None:
+    valid_payload = json.dumps(
+        {
+            "likes": ["Отличная графика", None, "  "],
+            "dislikes": [],
+            "summary": "Игру хвалят за визуал.",
+        },
+        ensure_ascii=False,
+    )
+
+    class TruncatedCompletions:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def create(self, **kwargs):
+            self.calls += 1
+            return _fake_chat_response('{"likes": ["Good"], "dislikes": [')
+
+    class TimeoutCompletions:
+        async def create(self, **kwargs):
+            req = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+            raise APITimeoutError(request=req)
+
+    class PaymentRequiredCompletions:
+        async def create(self, **kwargs):
+            req = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+            resp = httpx.Response(402, request=req)
+            raise APIStatusError("Insufficient Balance", response=resp, body=None)
+
+    class WorkingCompletions:
+        async def create(self, **kwargs):
+            return _fake_chat_response(valid_payload)
+
+    async def noop_close() -> None:
+        return None
+
+    for ds_completions in (
+        TruncatedCompletions(),
+        TimeoutCompletions(),
+        PaymentRequiredCompletions(),
+    ):
+        service = LLMService(
+            deepseek_api_key="ds-key",
+            openrouter_api_key="or-key",
+            openrouter_proxy_url=None,
+            backoff_base_seconds=0.0,
+            max_retries=1,
+        )
+        service._deepseek_client = SimpleNamespace(  # type: ignore[assignment]
+            chat=SimpleNamespace(completions=ds_completions),
+            close=noop_close,
+        )
+        service._openrouter_client = SimpleNamespace(  # type: ignore[assignment]
+            chat=SimpleNamespace(completions=WorkingCompletions()),
+            close=noop_close,
+        )
+
+        result = await service.summarize_critic_reviews("Test Game", ["Looks stunning!"])
+        assert result.status == "ok"
+        assert result.provider == "openrouter"
+        assert result.likes == ["Отличная графика"]
+        assert result.dislikes == []
+        await service.close()
+
+    # Completely empty bullets must still fail validation
+    with pytest.raises(ValueError):
+        ReviewSummaryPayload.model_validate({"likes": [], "dislikes": [], "summary": "Empty"})
+
+    # Both providers failing raises LLMServiceError
+    service_fail = LLMService(
+        deepseek_api_key="ds-key",
+        openrouter_api_key="or-key",
+        openrouter_proxy_url=None,
+        backoff_base_seconds=0.0,
+        max_retries=0,
+    )
+    service_fail._deepseek_client = SimpleNamespace(  # type: ignore[assignment]
+        chat=SimpleNamespace(completions=TruncatedCompletions()),
+        close=noop_close,
+    )
+    service_fail._openrouter_client = SimpleNamespace(  # type: ignore[assignment]
+        chat=SimpleNamespace(completions=TruncatedCompletions()),
+        close=noop_close,
+    )
+    with pytest.raises(LLMServiceError):
+        await service_fail.summarize_critic_reviews("Test Game", ["Review"])
+    await service_fail.close()

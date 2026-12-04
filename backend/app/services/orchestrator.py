@@ -413,20 +413,21 @@ class CrawlOrchestrator:
         item: FinderGameItem,
         detail: MetacriticGameDetail,
     ) -> tuple[Game, str, bool]:
-        slug = detail.slug or item.slug
+        slug = (detail.slug or item.slug).strip()[:255]
         stmt = select(Game).options(selectinload(Game.platforms)).where(Game.slug == slug)
         game = (await session.execute(stmt)).scalar_one_or_none()
 
         previous_profile = build_game_embedding_profile(game) if game is not None else ""
         had_embedding = game is not None and game.embedding is not None
 
+        resolved_title = (detail.title or item.title).strip()[:512]
         if game is None:
-            game = Game(slug=slug, title=detail.title or item.title)
+            game = Game(slug=slug, title=resolved_title)
             session.add(game)
 
-        game.title = detail.title or item.title
+        game.title = resolved_title
         game.cover_url = detail.cover_url or item.cover_url
-        game.developer = detail.developer
+        game.developer = detail.developer[:255] if detail.developer else None
         game.genres = detail.genres or item.genres
         game.description = detail.description
         game.release_date = detail.release_date or item.release_date
@@ -437,14 +438,16 @@ class CrawlOrchestrator:
 
         deduped_platforms: dict[str, dict[str, Any]] = {}
         for platform in detail.platforms:
-            if not platform.platform_slug:
+            p_slug = platform.platform_slug.strip()[:128]
+            p_name = platform.platform_name.strip()[:128]
+            if not p_slug or not p_name:
                 continue
-            existing = deduped_platforms.get(platform.platform_slug)
+            existing = deduped_platforms.get(p_slug)
             if existing is None:
-                deduped_platforms[platform.platform_slug] = {
+                deduped_platforms[p_slug] = {
                     "game_id": game.id,
-                    "platform_name": platform.platform_name,
-                    "platform_slug": platform.platform_slug,
+                    "platform_name": p_name,
+                    "platform_slug": p_slug,
                     "metascore": platform.metascore,
                     "userscore": platform.userscore,
                 }
@@ -588,7 +591,7 @@ class CrawlOrchestrator:
         if yt_result.video_url:
             game.youtube_video_url = yt_result.video_url
         if yt_result.video_title:
-            game.youtube_video_title = yt_result.video_title
+            game.youtube_video_title = yt_result.video_title[:512]
         if yt_result.view_count is not None:
             game.youtube_video_views = yt_result.view_count
 

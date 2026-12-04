@@ -91,7 +91,11 @@ async def trigger_crawl(
     db: AsyncSession = Depends(get_db),
 ) -> CrawlerTriggerResponse:
     orchestrator = _get_orchestrator(request)
-    effective_limit = min(limit, settings.BATCH_SIZE) if limit is not None else settings.BATCH_SIZE
+    effective_limit = (
+        min(limit, max(1, settings.BATCH_SIZE))
+        if limit is not None
+        else max(1, settings.BATCH_SIZE)
+    )
 
     # Synchronous check-and-reserve before any await to prevent double-click race conditions.
     existing_task: asyncio.Task[Any] | None = getattr(request.app.state, "crawl_task", None)
@@ -110,6 +114,12 @@ async def trigger_crawl(
         active_id = (
             await db.execute(select(CrawlRun.id).where(CrawlRun.status == "running").limit(1))
         ).scalar_one_or_none()
+        if active_id is not None:
+            # Auto-recover if a crashed process left a stale 'running' row past the timeout.
+            await orchestrator.reset_stale_runs()
+            active_id = (
+                await db.execute(select(CrawlRun.id).where(CrawlRun.status == "running").limit(1))
+            ).scalar_one_or_none()
         if active_id is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -157,27 +167,41 @@ async def stream_crawler_events(request: Request) -> StreamingResponse:
         getattr(request.app.state, "sse_heartbeat_seconds", SSE_HEARTBEAT_SECONDS)
     )
     max_events: int | None = getattr(request.app.state, "sse_max_events", None)
+    max_heartbeats: int | None = getattr(request.app.state, "sse_max_heartbeats", None)
 
     async def _event_stream() -> AsyncIterator[str]:
         sent = 0
-        async with orchestrator.monitor.subscription() as (snapshot, queue):
-            yield _format_sse("snapshot", snapshot.model_dump(mode="json"))
-            sent += 1
-            if max_events is not None and sent >= max_events:
-                return
-
-            while True:
+        heartbeats = 0
+        try:
+            async with orchestrator.monitor.subscription() as (snapshot, queue):
                 if await request.is_disconnected():
-                    break
-                try:
-                    event = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
-                except TimeoutError:
-                    yield ": ping\n\n"
-                    continue
-                yield _format_sse(event.event, event.data)
+                    return
+                yield _format_sse("snapshot", snapshot.model_dump(mode="json"))
                 sent += 1
                 if max_events is not None and sent >= max_events:
                     return
+
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
+                    except TimeoutError:
+                        if await request.is_disconnected():
+                            break
+                        yield ": ping\n\n"
+                        heartbeats += 1
+                        if max_heartbeats is not None and heartbeats >= max_heartbeats:
+                            return
+                        continue
+                    if await request.is_disconnected():
+                        break
+                    yield _format_sse(event.event, event.data)
+                    sent += 1
+                    if max_events is not None and sent >= max_events:
+                        return
+        except asyncio.CancelledError:
+            return
 
     return StreamingResponse(
         _event_stream(),
