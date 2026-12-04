@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -115,8 +116,25 @@ class CrawlMonitor:
         self._logs: deque[MonitorLogEntry] = deque(maxlen=self._max_logs)
         self._log_seq: int = 0
         self._subscribers: set[asyncio.Queue[MonitorEvent]] = set()
+        self._run_monotonic_start: float | None = None
+        self._last_event_ts: datetime | None = None
 
         self.ensure_workers(worker_count)
+
+    def _monotonic_now(self) -> datetime:
+        """Return wall-clock UTC time guarded against backward NTP/VM clock jumps."""
+        now = self._now()
+        if (
+            self._started_at is not None
+            and self._run_monotonic_start is not None
+            and now < self._started_at
+        ):
+            elapsed = max(0.0, time.monotonic() - self._run_monotonic_start)
+            now = self._started_at + timedelta(seconds=elapsed)
+        if self._last_event_ts is not None and now < self._last_event_ts:
+            now = self._last_event_ts
+        self._last_event_ts = now
+        return now
 
     @property
     def subscriber_count(self) -> int:
@@ -206,6 +224,8 @@ class CrawlMonitor:
         self._crawl_date = crawl_date
         self._current_page = current_page
         self._started_at = now
+        self._run_monotonic_start = time.monotonic()
+        self._last_event_ts = now
         self._finished_at = None
         self._last_status = "running"
         self._last_error = None
@@ -243,9 +263,10 @@ class CrawlMonitor:
         )
 
     def finish_run(self, status: str, *, error_message: str | None = None) -> None:
-        now = self._now()
+        now = self._monotonic_now()
         self._is_running = False
         self._finished_at = now
+        self._run_monotonic_start = None
         self._last_status = status
         self._last_error = error_message
 
@@ -269,7 +290,7 @@ class CrawlMonitor:
             game_slug=game_slug if state == "working" else None,
             game_title=game_title if state == "working" else None,
             stage=stage if state == "working" else None,
-            updated_at=self._now(),
+            updated_at=self._monotonic_now(),
         )
         self._workers[slot] = status
         self._publish("worker_updated", status.model_dump(mode="json"))
@@ -308,7 +329,7 @@ class CrawlMonitor:
         self._log_seq += 1
         entry = MonitorLogEntry(
             id=self._log_seq,
-            timestamp=self._now(),
+            timestamp=self._monotonic_now(),
             level=level,
             message=message,
             slot=slot,

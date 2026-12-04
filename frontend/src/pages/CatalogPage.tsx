@@ -3,7 +3,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -23,7 +22,7 @@ const PAGE_SIZE = 20
 
 const SORT_LABELS: Record<SortBy, string> = {
   metascore: 'Metascore',
-  userscore: 'User Score',
+  userscore: 'Userscore',
   release_date: 'Дата релиза',
 }
 
@@ -60,12 +59,10 @@ export function CatalogPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  // Sync local search input when URL changes via browser Back/Forward
   useEffect(() => {
     setSearchInput(q)
   }, [q])
 
-  // Debounce search input -> URL query param `q`
   useEffect(() => {
     const trimmed = searchInput.trim()
     if (trimmed === q.trim()) return
@@ -89,18 +86,14 @@ export function CatalogPage() {
     return () => window.clearTimeout(timer)
   }, [searchInput, q, setSearchParams])
 
-  // Load platform filter options
   useEffect(() => {
     const controller = new AbortController()
     fetchPlatforms(controller.signal)
       .then(setPlatforms)
-      .catch(() => {
-        // Non-critical if platforms fail to load
-      })
+      .catch(() => {})
     return () => controller.abort()
   }, [])
 
-  // Load games list whenever URL query params change
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
@@ -149,37 +142,37 @@ export function CatalogPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+      <div className="flex flex-col gap-4 rounded-xl border border-white/10 bg-[#131720] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+            <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
               Каталог игр
             </h1>
-            <p className="text-sm text-slate-500">
+            <p className="text-sm text-slate-400">
               Оценки Metacritic и AI-выжимки из обзоров критиков, игроков и YouTube
             </p>
           </div>
-          <div className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-            Найдено: {total}
+          <div className="rounded-md border border-white/10 bg-[#0e1118] px-3 py-1 font-mono text-xs font-medium tabular-nums text-slate-300">
+            Найдено: <span className="text-[#f5c518]">{total}</span>
           </div>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-12">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
           {/* Search */}
-          <div className="relative md:col-span-5">
+          <div className="relative flex-1 min-w-0">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Поиск по названию игры..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+              className="h-10 w-full rounded-lg border border-white/10 bg-[#0e1118] pr-9 pl-9 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#f5c518]/60 focus:ring-2 focus:ring-[#f5c518]/15 focus:outline-none"
             />
             {searchInput && (
               <button
                 type="button"
                 onClick={() => setSearchInput('')}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-600"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-white/10 hover:text-slate-200"
                 aria-label="Очистить поиск"
               >
                 <X className="h-3.5 w-3.5" />
@@ -188,7 +181,7 @@ export function CatalogPage() {
           </div>
 
           {/* Platform filter */}
-          <div className="md:col-span-3">
+          <div className="w-full lg:w-56 shrink-0">
             <select
               value={platform}
               onChange={(e) =>
@@ -198,7 +191,7 @@ export function CatalogPage() {
                 })
               }
               aria-label="Фильтр по платформе"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+              className="h-10 w-full rounded-lg border border-white/10 bg-[#0e1118] px-3 text-sm text-slate-100 focus:border-[#f5c518]/60 focus:ring-2 focus:ring-[#f5c518]/15 focus:outline-none"
             >
               <option value="">Все платформы</option>
               {platforms.map((p) => (
@@ -210,7 +203,7 @@ export function CatalogPage() {
           </div>
 
           {/* Sort field + direction */}
-          <div className="flex gap-2 md:col-span-4">
+          <div className="flex w-full shrink-0 items-center gap-2 lg:w-auto">
             <select
               value={sortBy}
               onChange={(e) =>
@@ -220,7 +213,7 @@ export function CatalogPage() {
                 })
               }
               aria-label="Сортировка"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+              className="h-10 min-w-[195px] flex-1 whitespace-nowrap rounded-lg border border-white/10 bg-[#0e1118] px-3 text-sm text-slate-100 focus:border-[#f5c518]/60 focus:ring-2 focus:ring-[#f5c518]/15 focus:outline-none lg:flex-none"
             >
               {(Object.keys(SORT_LABELS) as SortBy[]).map((key) => (
                 <option key={key} value={key}>
@@ -237,10 +230,10 @@ export function CatalogPage() {
                   page: null,
                 })
               }
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-[#0e1118] px-3 text-sm font-medium text-slate-200 transition-colors hover:border-white/20 hover:bg-white/5"
               title={sortOrder === 'desc' ? 'По убыванию' : 'По возрастанию'}
             >
-              <ArrowDownUp className="h-4 w-4 text-slate-500" />
+              <ArrowDownUp className="h-4 w-4 text-[#f5c518]" />
               <span>{sortOrder === 'desc' ? 'Убыв.' : 'Возр.'}</span>
             </button>
           </div>
@@ -248,7 +241,7 @@ export function CatalogPage() {
       </div>
 
       {error && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
           {error}
         </div>
       )}
@@ -258,58 +251,54 @@ export function CatalogPage() {
           {Array.from({ length: 8 }).map((_, idx) => (
             <div
               key={idx}
-              className="h-80 animate-pulse rounded-2xl border border-slate-200 bg-white p-4"
+              className="h-[460px] animate-pulse rounded-xl border border-white/10 bg-[#131720] p-4"
             >
-              <div className="mb-3 h-40 rounded-xl bg-slate-200" />
-              <div className="mb-2 h-5 w-3/4 rounded bg-slate-200" />
-              <div className="h-4 w-1/2 rounded bg-slate-100" />
+              <div className="mb-3 aspect-[3/4] rounded-lg bg-white/5" />
+              <div className="mb-2 h-5 w-3/4 rounded bg-white/10" />
+              <div className="h-4 w-1/2 rounded bg-white/5" />
             </div>
           ))}
         </div>
       ) : games.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
-          <p className="text-base font-medium text-slate-700">Игры не найдены</p>
-          <p className="mt-1 text-sm text-slate-500">
+        <div className="rounded-xl border border-dashed border-white/15 bg-[#131720] p-12 text-center">
+          <p className="text-base font-medium text-slate-200">Игры не найдены</p>
+          <p className="mt-1 text-sm text-slate-400">
             Попробуйте изменить поисковый запрос, фильтр платформы или запустите краулер на вкладке «Мониторинг».
           </p>
         </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {games.map((game) => {
-            const readyCount = [
-              game.critic_summary_status,
-              game.user_summary_status,
-              game.youtube_summary_status,
-            ].filter((s) => s === 'ok').length
+            const summarySources = [
+              { label: 'Критики', ok: game.critic_summary_status === 'ok' },
+              { label: 'Игроки', ok: game.user_summary_status === 'ok' },
+              { label: 'YouTube', ok: game.youtube_summary_status === 'ok' },
+            ]
 
             return (
               <Link
                 key={game.id}
                 to={`/games/${game.slug}`}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition-all hover:-translate-y-0.5 hover:border-slate-400 hover:shadow-md"
+                className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#131720] transition-colors hover:border-[#f5c518]/50"
               >
-                <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-900">
+                <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#0e1118]">
                   <GameCover
                     src={game.cover_url ? `/api/games/${encodeURIComponent(game.slug)}/cover` : null}
                     title={game.title}
-                    className="h-full w-full transition-transform duration-300 group-hover:scale-105"
+                    className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
                   />
-                  {readyCount > 0 && (
-                    <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-slate-950/85 px-2 py-0.5 text-[11px] font-medium text-amber-300 backdrop-blur-xs">
-                      <Sparkles className="h-3 w-3 text-amber-400" />
-                      AI {readyCount}/3
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex flex-1 flex-col p-4">
-                  <h2 className="line-clamp-2 text-base font-semibold text-slate-900 group-hover:text-slate-950">
+                  <h2 className="line-clamp-2 text-base font-semibold leading-snug text-white group-hover:text-[#f5c518]">
                     {game.title}
                   </h2>
 
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1.5 font-mono text-xs tabular-nums text-slate-400">
                     {formatReleaseDate(game.release_date)}
-                    {game.developer ? ` · ${game.developer}` : ''}
+                    {game.developer ? (
+                      <span className="font-sans text-slate-500"> · {game.developer}</span>
+                    ) : null}
                   </p>
 
                   {game.platforms.length > 0 && (
@@ -317,22 +306,49 @@ export function CatalogPage() {
                       {game.platforms.slice(0, 3).map((p) => (
                         <span
                           key={p.platform_slug}
-                          className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                          className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-slate-300"
                         >
                           {p.platform_name}
                         </span>
                       ))}
                       {game.platforms.length > 3 && (
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                        <span className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-400">
                           +{game.platforms.length - 3}
                         </span>
                       )}
                     </div>
                   )}
 
-                  <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3 mt-4">
+                  {/* Compact AI summary indicators inside card */}
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                    {summarySources.map((src) => (
+                      <span
+                        key={src.label}
+                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          src.ok
+                            ? 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                            : 'border border-white/5 bg-white/[0.03] text-slate-500'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            src.ok ? 'bg-emerald-400' : 'bg-slate-600'
+                          }`}
+                        />
+                        {src.label}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
                     <ScoreBadge kind="metascore" value={game.max_metascore} size="sm" showLabel />
-                    <ScoreBadge kind="userscore" value={game.max_userscore} size="sm" />
+                    <ScoreBadge
+                      kind="userscore"
+                      value={game.max_userscore}
+                      size="sm"
+                      showLabel
+                      labelPosition="left"
+                    />
                   </div>
                 </div>
               </Link>
@@ -343,10 +359,10 @@ export function CatalogPage() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
-          <span className="text-sm text-slate-500">
-            Страница <strong className="text-slate-900">{page}</strong> из{' '}
-            <strong className="text-slate-900">{totalPages}</strong>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#131720] px-4 py-3">
+          <span className="font-mono text-sm tabular-nums text-slate-400">
+            Страница <strong className="text-white">{page}</strong> из{' '}
+            <strong className="text-white">{totalPages}</strong>
           </span>
 
           <div className="flex items-center gap-2">
@@ -354,7 +370,7 @@ export function CatalogPage() {
               type="button"
               disabled={page <= 1}
               onClick={() => updateParam({ page: page - 1 > 1 ? String(page - 1) : null })}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-[#0e1118] px-3 text-sm font-medium text-slate-200 transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" />
               Назад
@@ -363,7 +379,7 @@ export function CatalogPage() {
               type="button"
               disabled={page >= totalPages}
               onClick={() => updateParam({ page: String(page + 1) })}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-[#0e1118] px-3 text-sm font-medium text-slate-200 transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Вперёд
               <ChevronRight className="h-4 w-4" />

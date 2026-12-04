@@ -10,6 +10,7 @@ interface ScoreBadgeProps {
   value: number | string | null | undefined
   size?: 'sm' | 'md' | 'lg'
   showLabel?: boolean
+  labelPosition?: 'right' | 'left'
 }
 
 export function ScoreBadge({
@@ -17,6 +18,7 @@ export function ScoreBadge({
   value,
   size = 'md',
   showLabel = false,
+  labelPosition = 'right',
 }: ScoreBadgeProps) {
   const isMeta = kind === 'metascore'
   const text = isMeta
@@ -33,19 +35,23 @@ export function ScoreBadge({
   }[size]
 
   const shapeClass = isMeta ? 'rounded-md' : 'rounded-full'
+  const labelText = isMeta ? 'Metascore' : 'Userscore'
 
   return (
     <div className="inline-flex items-center gap-2">
+      {showLabel && labelPosition === 'left' && (
+        <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          {labelText}
+        </span>
+      )}
       <span
-        className={`inline-flex items-center justify-center font-bold tracking-tight shadow-xs ${sizeClass} ${shapeClass} ${colorClass}`}
+        className={`inline-flex items-center justify-center font-mono font-bold tabular-nums tracking-tight ${sizeClass} ${shapeClass} ${colorClass}`}
         title={isMeta ? 'Metascore (критики)' : 'Userscore (игроки)'}
       >
         {text}
       </span>
-      {showLabel && (
-        <span className="text-xs font-medium text-slate-500">
-          {isMeta ? 'Metascore' : 'User Score'}
-        </span>
+      {showLabel && labelPosition === 'right' && (
+        <span className="text-xs font-medium text-slate-400">{labelText}</span>
       )}
     </div>
   )

@@ -8,13 +8,13 @@ export function parseNumericScore(value: string | number | null | undefined): nu
 
 export function getMetascoreBadgeClass(score: number | null | undefined): string {
   if (score === null || score === undefined) {
-    return 'bg-slate-200 text-slate-600'
+    return 'bg-[#1e2433] text-slate-400 border border-white/10'
   }
   if (score >= 75) {
-    return 'bg-emerald-500 text-white'
+    return 'bg-emerald-500 text-slate-950'
   }
   if (score >= 50) {
-    return 'bg-amber-400 text-slate-950'
+    return 'bg-[#f5c518] text-slate-950'
   }
   return 'bg-rose-500 text-white'
 }
@@ -22,13 +22,13 @@ export function getMetascoreBadgeClass(score: number | null | undefined): string
 export function getUserscoreBadgeClass(score: string | number | null | undefined): string {
   const num = parseNumericScore(score)
   if (num === null) {
-    return 'bg-slate-200 text-slate-600'
+    return 'bg-[#1e2433] text-slate-400 border border-white/10'
   }
   if (num >= 7.5) {
-    return 'bg-emerald-500 text-white'
+    return 'bg-emerald-500 text-slate-950'
   }
   if (num >= 5.0) {
-    return 'bg-amber-400 text-slate-950'
+    return 'bg-[#f5c518] text-slate-950'
   }
   return 'bg-rose-500 text-white'
 }

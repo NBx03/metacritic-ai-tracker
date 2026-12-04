@@ -13,15 +13,44 @@ import { useEffect, useRef } from 'react'
 import { useCrawler } from '../context/CrawlerContext'
 import { formatDateTime, formatDuration, formatTimeOnly } from '../utils/format'
 
-const RUN_STATUS_BADGE: Record<string, string> = {
-  running: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  failed: 'bg-rose-50 text-rose-700 border-rose-200',
+const RUN_STATUS_META: Record<string, { label: string; cls: string }> = {
+  running: {
+    label: 'Выполняется',
+    cls: 'border-[#f5c518]/30 bg-[#f5c518]/10 text-[#f5c518]',
+  },
+  completed: {
+    label: 'Завершён',
+    cls: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+  },
+  failed: {
+    label: 'Ошибка',
+    cls: 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+  },
+}
+
+const TRIGGER_LABELS: Record<string, string> = {
+  manual: 'Вручную',
+  scheduler: 'По расписанию',
+}
+
+const MODE_LABELS: Record<string, string> = {
+  new_releases: 'Новые релизы',
+  browse_new: 'Каталог новинок',
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  fetch_detail: 'Загрузка карточки',
+  critic_reviews: 'Отзывы критиков',
+  user_reviews: 'Отзывы игроков',
+  youtube: 'Поиск на YouTube',
+  embeddings: 'Эмбеддинги',
+  saving: 'Сохранение',
+  done: 'Готово',
 }
 
 const LOG_LEVEL_CLASS: Record<string, string> = {
   info: 'text-slate-300',
-  warning: 'text-amber-300',
+  warning: 'text-[#f5c518]',
   error: 'text-rose-400',
 }
 
@@ -65,53 +94,69 @@ export function MonitorPage() {
     totalTarget > 0 ? Math.min(100, Math.round((completedCount / totalTarget) * 100)) : 0
 
   const buttonDisabled = isTriggering || isRunning || cooldownSeconds > 0
+  const modeLabel = snapshot?.mode ? (MODE_LABELS[snapshot.mode] ?? snapshot.mode) : '—'
 
+  // Even 4x2 grid of 8 metrics
   const counterCards = [
-    { label: 'Обнаружено', value: counters.discovered, highlight: false },
-    { label: 'В очереди', value: counters.queued, highlight: false },
-    { label: 'Обработано', value: counters.processed, highlight: true },
-    { label: 'Ошибок', value: counters.failed, highlight: false },
-    { label: 'LLM Cache Hits', value: counters.llm_cache_hits, highlight: true },
-    { label: 'LLM Calls', value: counters.llm_calls, highlight: false },
-    { label: 'YouTube загружено', value: counters.youtube_fetched, highlight: false },
-    { label: 'YouTube пропущено', value: counters.youtube_skipped, highlight: false },
-    { label: 'Эмбеддинги', value: counters.embeddings_updated, highlight: false },
+    {
+      label: 'Найдено / В очереди',
+      value: `${counters.discovered} / ${counters.queued}`,
+      highlight: false,
+    },
+    { label: 'Обработано', value: String(counters.processed), highlight: true },
+    { label: 'Ошибок', value: String(counters.failed), highlight: false },
+    { label: 'LLM Cache Hits', value: String(counters.llm_cache_hits), highlight: true },
+    { label: 'LLM-запросы', value: String(counters.llm_calls), highlight: false },
+    { label: 'YouTube загружено', value: String(counters.youtube_fetched), highlight: false },
+    { label: 'YouTube пропущено', value: String(counters.youtube_skipped), highlight: false },
+    { label: 'Эмбеддинги', value: String(counters.embeddings_updated), highlight: false },
   ]
 
   return (
     <div className="space-y-4">
       {/* Control Header */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+      <section className="rounded-xl border border-white/10 bg-[#131720] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
                 Мониторинг краулера
               </h1>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                   isRunning
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border-slate-200 bg-slate-100 text-slate-700'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    : 'border-white/10 bg-white/5 text-slate-300'
                 }`}
               >
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    isRunning ? 'animate-pulse bg-emerald-500' : 'bg-slate-400'
+                    isRunning ? 'animate-pulse bg-emerald-400' : 'bg-slate-400'
                   }`}
                 />
-                {isRunning ? `Выполняется (Run #${snapshot?.run_id ?? '—'})` : 'Ожидание'}
+                {isRunning ? `Выполняется (№${snapshot?.run_id ?? '—'})` : 'Ожидание'}
               </span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-600">
-                SSE: {connectionState === 'open' ? 'подключено' : connectionState === 'connecting' ? 'подключение…' : 'переподключение…'}
+              <span className="rounded-full border border-white/10 bg-[#0e1118] px-2.5 py-0.5 text-xs text-slate-300">
+                SSE:{' '}
+                <span className={connectionState === 'open' ? 'text-emerald-400' : 'text-[#f5c518]'}>
+                  {connectionState === 'open'
+                    ? 'подключено'
+                    : connectionState === 'connecting'
+                      ? 'подключение…'
+                      : 'переподключение…'}
+                </span>
               </span>
             </div>
 
-            <p className="text-xs text-slate-500">
-              Режим: <strong className="text-slate-700">{snapshot?.mode ?? '—'}</strong> · Страница:{' '}
-              <strong className="text-slate-700">{snapshot?.current_page ?? 0}</strong> · Следующий
-              запуск по расписанию:{' '}
-              <strong className="text-slate-700">{formatDateTime(nextScheduledRunAt)}</strong>
+            <p className="text-xs text-slate-400">
+              Режим: <strong className="font-medium text-slate-200">{modeLabel}</strong> · Страница:{' '}
+              <strong className="font-mono tabular-nums text-slate-200">
+                {snapshot?.current_page ?? 0}
+              </strong>{' '}
+              · Следующий автозапуск:{' '}
+              <strong className="font-mono tabular-nums text-slate-200">
+                {formatDateTime(nextScheduledRunAt)}
+              </strong>
             </p>
           </div>
 
@@ -119,7 +164,7 @@ export function MonitorPage() {
             <button
               type="button"
               onClick={() => void refreshStatus()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-white/10 bg-[#0e1118] px-3.5 text-sm font-medium text-slate-200 transition-colors hover:border-white/20 hover:bg-white/5"
             >
               <RefreshCw className="h-4 w-4" />
               Обновить
@@ -129,7 +174,7 @@ export function MonitorPage() {
               type="button"
               disabled={buttonDisabled}
               onClick={() => void runCrawlerNow()}
-              className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#f5c518] px-4 text-sm font-semibold text-[#0b0d12] transition-colors hover:bg-[#ffd43b] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-500"
             >
               <Play className="h-4 w-4" />
               {isRunning
@@ -145,14 +190,14 @@ export function MonitorPage() {
 
         {triggerFeedback && (
           <div
-            className={`mt-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-sm ${
+            className={`mt-4 flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-sm ${
               triggerFeedback.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
                 : triggerFeedback.type === 'warning'
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                  ? 'border-[#f5c518]/30 bg-[#f5c518]/10 text-[#f5c518]'
                   : triggerFeedback.type === 'info'
-                    ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
-                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                    ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
             }`}
           >
             <div className="flex items-center gap-2">
@@ -182,17 +227,17 @@ export function MonitorPage() {
         )}
 
         {/* Progress Bar */}
-        <div className="mt-5 space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-600">
+        <div className="mt-4 space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-400">
             <span>Прогресс текущего прогона</span>
-            <span>
+            <span className="font-mono tabular-nums text-slate-200">
               {completedCount} / {totalTarget} ({progressPct}%)
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-[#0e1118]">
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                isRunning ? 'bg-slate-900' : 'bg-emerald-500'
+                isRunning ? 'bg-[#f5c518]' : 'bg-emerald-500'
               }`}
               style={{ width: `${progressPct}%` }}
             />
@@ -200,75 +245,79 @@ export function MonitorPage() {
         </div>
       </section>
 
-      {/* Counters */}
-      <section className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-9">
+      {/* Counters: Even 4x2 Grid */}
+      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {counterCards.map((item) => (
           <div
             key={item.label}
-            className={`rounded-xl border px-3 py-2 shadow-xs ${
+            className={`rounded-xl border px-3.5 py-2.5 ${
               item.highlight
-                ? 'border-slate-300 bg-slate-100/70'
-                : 'border-slate-200 bg-white'
+                ? 'border-[#f5c518]/25 bg-[#161b26]'
+                : 'border-white/10 bg-[#131720]'
             }`}
           >
-            <div className="truncate text-[11px] font-medium text-slate-500">{item.label}</div>
-            <div className="mt-0.5 text-lg font-bold tracking-tight text-slate-900">{item.value}</div>
+            <div className="truncate text-[11px] font-medium text-slate-400">{item.label}</div>
+            <div className="mt-0.5 font-mono text-lg font-bold tabular-nums tracking-tight text-white">
+              {item.value}
+            </div>
           </div>
         ))}
       </section>
 
       {/* Worker Slots */}
-      <section className="space-y-3">
+      <section className="space-y-2.5">
         <div className="flex items-center gap-2">
-          <Cpu className="h-4 w-4 text-slate-500" />
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-600">
+          <Cpu className="h-4 w-4 text-slate-400" />
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
             Слоты воркеров
           </h2>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {(snapshot?.workers ?? []).map((worker) => {
             const working = worker.state === 'working'
+            const stageLabel = worker.stage ? (STAGE_LABELS[worker.stage] ?? worker.stage) : '—'
+
             return (
               <div
                 key={worker.slot}
-                className={`rounded-xl border p-3.5 shadow-xs transition-colors ${
+                className={`rounded-xl border p-3.5 transition-colors ${
                   working
-                    ? 'border-slate-400 bg-slate-100/60'
-                    : 'border-slate-200 bg-white'
+                    ? 'border-[#f5c518]/40 bg-[#161b26]'
+                    : 'border-white/10 bg-[#131720]'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-sm font-semibold text-slate-900">
+                  <span className="font-mono text-sm font-semibold text-white">
                     {worker.slot}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                       working
-                        ? 'bg-slate-900 text-amber-300'
-                        : 'bg-slate-100 text-slate-600'
+                        ? 'border-[#f5c518]/30 bg-[#f5c518]/10 text-[#f5c518]'
+                        : 'border-white/10 bg-white/5 text-slate-400'
                     }`}
                   >
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
-                        working ? 'animate-ping bg-amber-400' : 'bg-slate-400'
+                        working ? 'animate-ping bg-[#f5c518]' : 'bg-slate-500'
                       }`}
                     />
-                    {working ? 'в работе' : 'свободен'}
+                    {working ? 'В работе' : 'Свободен'}
                   </span>
                 </div>
 
                 {working ? (
                   <div className="mt-2 space-y-0.5 text-sm">
-                    <div className="truncate font-medium text-slate-900">
+                    <div className="truncate font-medium text-white">
                       {worker.game_title || worker.game_slug || 'Обработка…'}
                     </div>
-                    <div className="text-xs text-slate-600">
-                      Этап: <span className="font-medium text-slate-900">{worker.stage ?? '—'}</span>
+                    <div className="text-xs text-slate-400">
+                      Этап: <span className="font-medium text-[#f5c518]">{stageLabel}</span>
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-slate-400">
+                  <p className="mt-2 font-mono text-xs tabular-nums text-slate-500">
                     Обновлено: {formatTimeOnly(worker.updated_at)}
                   </p>
                 )}
@@ -281,18 +330,20 @@ export function MonitorPage() {
       {/* Logs & Recent Runs */}
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Live Logs */}
-        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-slate-200 shadow-xs lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
+        <section className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0e1118] lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-white/10 bg-[#131720] px-4 py-2.5">
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-amber-400" />
+              <Terminal className="h-4 w-4 text-[#f5c518]" />
               <h2 className="text-sm font-semibold text-white">Живая лента логов</h2>
             </div>
-            <span className="text-xs text-slate-400">{logs.length} записей</span>
+            <span className="font-mono text-xs tabular-nums text-slate-400">
+              {logs.length} записей
+            </span>
           </div>
 
           <div
-            className={`overflow-y-auto p-4 font-mono text-xs leading-relaxed ${
-              logs.length === 0 ? 'h-28' : 'h-72'
+            className={`overflow-y-auto p-3.5 font-mono text-xs leading-relaxed ${
+              logs.length === 0 ? 'h-24' : 'h-56'
             }`}
           >
             {logs.length === 0 ? (
@@ -303,11 +354,11 @@ export function MonitorPage() {
               <div className="space-y-1.5">
                 {logs.map((entry) => (
                   <div key={entry.id} className="flex gap-2 break-words">
-                    <span className="shrink-0 text-slate-500">
+                    <span className="shrink-0 tabular-nums text-slate-500">
                       {formatTimeOnly(entry.timestamp)}
                     </span>
-                    <span className="shrink-0 rounded bg-slate-800 px-1.5 text-[10px] text-slate-300">
-                      {entry.slot ?? 'core'}
+                    <span className="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 text-[10px] text-slate-300">
+                      {entry.slot ?? 'ядро'}
                     </span>
                     <span className={LOG_LEVEL_CLASS[entry.level] ?? 'text-slate-300'}>
                       {entry.game_slug ? `[${entry.game_slug}] ` : ''}
@@ -322,67 +373,76 @@ export function MonitorPage() {
         </section>
 
         {/* Recent Runs */}
-        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-5">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+        <section className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#131720] lg:col-span-5">
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
             <div className="flex items-center gap-2">
-              <Database className="h-4 w-4 text-slate-500" />
-              <h2 className="text-sm font-semibold text-slate-900">Последние запуски</h2>
+              <Database className="h-4 w-4 text-slate-400" />
+              <h2 className="text-sm font-semibold text-white">Последние запуски</h2>
             </div>
-            <span className="text-xs text-slate-500">Всего: {recentRuns.length}</span>
+            <span className="font-mono text-xs tabular-nums text-slate-400">
+              Всего: {recentRuns.length}
+            </span>
           </div>
 
-          <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+          <div className="max-h-56 divide-y divide-white/10 overflow-y-auto">
             {recentRuns.length === 0 ? (
-              <div className="flex h-40 items-center justify-center p-4 text-sm text-slate-500">
+              <div className="flex h-24 items-center justify-center p-4 text-sm text-slate-500">
                 История запусков пока пуста.
               </div>
             ) : (
-              recentRuns.map((run) => (
-                <div key={run.id} className="space-y-1.5 p-4 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-slate-700">
-                        #{run.id}
-                      </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                          RUN_STATUS_BADGE[run.status] ??
-                          'border-slate-200 bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {run.status}
-                      </span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
-                        {run.trigger}
+              recentRuns.map((run) => {
+                const statusMeta = RUN_STATUS_META[run.status] ?? {
+                  label: run.status,
+                  cls: 'border-white/10 bg-white/5 text-slate-300',
+                }
+                const triggerLabel = TRIGGER_LABELS[run.trigger] ?? run.trigger
+
+                return (
+                  <div key={run.id} className="space-y-1.5 p-3.5 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold tabular-nums text-slate-300">
+                          #{run.id}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusMeta.cls}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                        <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[11px] text-slate-300">
+                          {triggerLabel}
+                        </span>
+                      </div>
+                      <span className="font-mono text-xs tabular-nums text-slate-400">
+                        {formatDuration(run.started_at, run.finished_at)}
                       </span>
                     </div>
-                    <span className="text-xs text-slate-400">
-                      {formatDuration(run.started_at, run.finished_at)}
-                    </span>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                    <span>Старт: {formatDateTime(run.started_at)}</span>
-                    <span>
-                      Найдено: <strong className="text-slate-700">{run.games_discovered}</strong>
-                    </span>
-                    <span>
-                      Обработано: <strong className="text-slate-700">{run.games_processed}</strong>
-                    </span>
-                    {run.games_failed > 0 && (
-                      <span className="text-rose-600">
-                        Ошибок: <strong>{run.games_failed}</strong>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                      <span className="font-mono tabular-nums">
+                        Старт: {formatDateTime(run.started_at)}
                       </span>
+                      <span className="font-mono tabular-nums">
+                        Найдено: <strong className="text-slate-200">{run.games_discovered}</strong>
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        Обработано: <strong className="text-slate-200">{run.games_processed}</strong>
+                      </span>
+                      {run.games_failed > 0 && (
+                        <span className="font-mono tabular-nums text-rose-400">
+                          Ошибок: <strong>{run.games_failed}</strong>
+                        </span>
+                      )}
+                    </div>
+
+                    {run.error_message && (
+                      <p className="rounded border border-rose-500/20 bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-300">
+                        {run.error_message}
+                      </p>
                     )}
                   </div>
-
-                  {run.error_message && (
-                    <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
-                      {run.error_message}
-                    </p>
-                  )}
-                </div>
-              ))
+                )
+              })
             )}
           </div>
         </section>

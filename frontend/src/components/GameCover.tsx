@@ -18,17 +18,17 @@ export function GameCover({ src, title, className = '' }: GameCoverProps) {
         alt={title}
         loading="lazy"
         onError={() => setFailedSrc(src)}
-        className={`object-cover ${className}`}
+        className={`object-cover object-top ${className}`}
       />
     )
   }
 
   return (
     <div
-      className={`flex flex-col items-center justify-center bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 p-4 text-center text-slate-300 ${className}`}
+      className={`flex flex-col items-center justify-center bg-gradient-to-b from-[#181d29] to-[#0e1118] p-4 text-center text-slate-400 ${className}`}
       aria-label={`Нет обложки для ${title}`}
     >
-      <Gamepad2 className="mb-2 h-8 w-8 text-amber-400/80" />
+      <Gamepad2 className="mb-2 h-8 w-8 text-[#f5c518]/70" />
       <span className="line-clamp-2 text-xs font-medium text-slate-400">{title}</span>
     </div>
   )

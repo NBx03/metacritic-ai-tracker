@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
@@ -767,8 +768,18 @@ class CrawlOrchestrator:
         processed: int,
         failed: int,
         error_message: str | None,
+        elapsed_seconds: float = 0.0,
     ) -> None:
         async with self._session_factory() as session:
+            finished_at = self._now()
+            row_started_at = (
+                await session.execute(select(CrawlRun.started_at).where(CrawlRun.id == run_id))
+            ).scalar_one_or_none()
+            if row_started_at is not None:
+                started_utc = _ensure_utc(row_started_at)
+                if finished_at < started_utc:
+                    finished_at = started_utc + timedelta(seconds=max(0.0, elapsed_seconds))
+
             stmt = (
                 update(CrawlRun)
                 .where(CrawlRun.id == run_id)
@@ -779,7 +790,7 @@ class CrawlOrchestrator:
                     games_processed=processed,
                     games_failed=failed,
                     error_message=error_message,
-                    finished_at=self._now(),
+                    finished_at=finished_at,
                 )
             )
             await session.execute(stmt)
@@ -820,6 +831,7 @@ class CrawlOrchestrator:
                 )
 
             run_id, initial_mode, today_utc, initial_page = precheck
+            run_monotonic_start = time.monotonic()
             batch_limit = max(1, limit if limit is not None else self._batch_size)
             run_mode: str | None = initial_mode
             next_page = initial_page
@@ -888,6 +900,7 @@ class CrawlOrchestrator:
                         processed=counters.processed,
                         failed=counters.failed,
                         error_message=final_error,
+                        elapsed_seconds=max(0.0, time.monotonic() - run_monotonic_start),
                     )
                 finally:
                     self._monitor.finish_run(final_status, error_message=final_error)

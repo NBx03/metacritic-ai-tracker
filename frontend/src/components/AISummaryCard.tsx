@@ -13,6 +13,15 @@ interface AISummaryCardProps {
   emptyMessages?: Record<string, string>
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  ok: 'Готово',
+  pending: 'Ожидает',
+  insufficient_data: 'Мало данных',
+  no_video: 'Нет видео',
+  no_transcript: 'Нет субтитров',
+  error: 'Ошибка',
+}
+
 const DEFAULT_STATUS_MESSAGES: Record<string, string> = {
   pending: 'AI-резюме ещё не сформировано — игра ожидает обработки.',
   insufficient_data: 'Недостаточно данных для формирования достоверного AI-резюме.',
@@ -32,35 +41,36 @@ export function AISummaryCard({
   emptyMessages,
 }: AISummaryCardProps) {
   const isOk = status === 'ok' && Boolean(summaryData)
+  const statusLabel = STATUS_LABELS[status] ?? status
   const statusMessage =
     emptyMessages?.[status] ??
     DEFAULT_STATUS_MESSAGES[status] ??
-    `Статус: ${status}`
+    `Статус: ${statusLabel}`
 
   return (
-    <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+    <section className="flex flex-col rounded-xl border border-white/10 bg-[#131720] p-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
         <div className="flex items-center gap-3">
-          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${accentClass}`}>
+          <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 ${accentClass}`}>
             {icon}
           </div>
           <div>
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-            {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+            <h3 className="text-base font-semibold text-white">{title}</h3>
+            {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {metaBadges}
           {isOk ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Готово
+              {statusLabel}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
-              <Clock className="h-3.5 w-3.5" />
-              {status}
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-300">
+              <Clock className="h-3.5 w-3.5 text-slate-400" />
+              {statusLabel}
             </span>
           )}
         </div>
@@ -69,22 +79,22 @@ export function AISummaryCard({
       {isOk && summaryData ? (
         <div className="flex flex-1 flex-col gap-4">
           {summaryData.summary && (
-            <p className="rounded-xl bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-700">
+            <p className="rounded-lg border border-white/5 bg-[#0e1118] p-3.5 text-sm leading-relaxed text-slate-200">
               {summaryData.summary}
             </p>
           )}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3.5">
-              <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-800">
-                <PlusCircle className="h-4 w-4 text-emerald-600" />
+            <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] p-3.5">
+              <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                <PlusCircle className="h-4 w-4" />
                 Плюсы
               </h4>
               {summaryData.likes && summaryData.likes.length > 0 ? (
-                <ul className="space-y-1.5 text-sm text-slate-700">
+                <ul className="space-y-1.5 text-sm text-slate-300">
                   {summaryData.likes.map((item, idx) => (
                     <li key={idx} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -94,16 +104,16 @@ export function AISummaryCard({
               )}
             </div>
 
-            <div className="rounded-xl border border-rose-100 bg-rose-50/40 p-3.5">
-              <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-rose-800">
-                <MinusCircle className="h-4 w-4 text-rose-600" />
+            <div className="rounded-lg border border-rose-500/20 bg-rose-500/[0.06] p-3.5">
+              <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-rose-400">
+                <MinusCircle className="h-4 w-4" />
                 Минусы
               </h4>
               {summaryData.dislikes && summaryData.dislikes.length > 0 ? (
-                <ul className="space-y-1.5 text-sm text-slate-700">
+                <ul className="space-y-1.5 text-sm text-slate-300">
                   {summaryData.dislikes.map((item, idx) => (
                     <li key={idx} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -115,14 +125,14 @@ export function AISummaryCard({
           </div>
 
           {(summaryData.provider || summaryData.model) && (
-            <div className="mt-auto pt-1 text-right text-[11px] text-slate-400">
+            <div className="mt-auto pt-1 text-right font-mono text-[11px] text-slate-500">
               Модель: {[summaryData.provider, summaryData.model].filter(Boolean).join(' / ')}
             </div>
           )}
         </div>
       ) : (
-        <div className="flex flex-1 items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-sm text-slate-600">
-          <AlertCircle className="h-5 w-5 shrink-0 text-slate-400" />
+        <div className="flex flex-1 items-center gap-3 rounded-lg border border-dashed border-white/10 bg-[#0e1118] p-4 text-sm text-slate-400">
+          <AlertCircle className="h-5 w-5 shrink-0 text-slate-500" />
           <span>{statusMessage}</span>
         </div>
       )}
