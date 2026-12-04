@@ -40,9 +40,7 @@ export function ScoreBadge({
   return (
     <div className="inline-flex items-center gap-2">
       {showLabel && labelPosition === 'left' && (
-        <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-          {labelText}
-        </span>
+        <span className="text-xs font-medium text-slate-400">{labelText}</span>
       )}
       <span
         className={`inline-flex items-center justify-center font-mono font-bold tabular-nums tracking-tight ${sizeClass} ${shapeClass} ${colorClass}`}

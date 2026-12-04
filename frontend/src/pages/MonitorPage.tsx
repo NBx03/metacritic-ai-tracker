@@ -101,15 +101,27 @@ export function MonitorPage() {
     {
       label: 'Найдено / В очереди',
       value: `${counters.discovered} / ${counters.queued}`,
-      highlight: false,
+      valueClass: 'text-white',
     },
-    { label: 'Обработано', value: String(counters.processed), highlight: true },
-    { label: 'Ошибок', value: String(counters.failed), highlight: false },
-    { label: 'LLM Cache Hits', value: String(counters.llm_cache_hits), highlight: true },
-    { label: 'LLM-запросы', value: String(counters.llm_calls), highlight: false },
-    { label: 'YouTube загружено', value: String(counters.youtube_fetched), highlight: false },
-    { label: 'YouTube пропущено', value: String(counters.youtube_skipped), highlight: false },
-    { label: 'Эмбеддинги', value: String(counters.embeddings_updated), highlight: false },
+    {
+      label: 'Обработано',
+      value: String(counters.processed),
+      valueClass: counters.processed > 0 ? 'text-emerald-400' : 'text-white',
+    },
+    {
+      label: 'Ошибок',
+      value: String(counters.failed),
+      valueClass: counters.failed > 0 ? 'text-rose-400' : 'text-white',
+    },
+    {
+      label: 'LLM Cache Hits',
+      value: String(counters.llm_cache_hits),
+      valueClass: counters.llm_cache_hits > 0 ? 'text-[#f5c518]' : 'text-white',
+    },
+    { label: 'LLM-запросы', value: String(counters.llm_calls), valueClass: 'text-white' },
+    { label: 'YouTube загружено', value: String(counters.youtube_fetched), valueClass: 'text-white' },
+    { label: 'YouTube пропущено', value: String(counters.youtube_skipped), valueClass: 'text-white' },
+    { label: 'Эмбеддинги', value: String(counters.embeddings_updated), valueClass: 'text-white' },
   ]
 
   return (
@@ -149,11 +161,16 @@ export function MonitorPage() {
             </div>
 
             <p className="text-xs text-slate-400">
-              Режим: <strong className="font-medium text-slate-200">{modeLabel}</strong> · Страница:{' '}
-              <strong className="font-mono tabular-nums text-slate-200">
-                {snapshot?.current_page ?? 0}
-              </strong>{' '}
-              · Следующий автозапуск:{' '}
+              Режим: <strong className="font-medium text-slate-200">{modeLabel}</strong>
+              {snapshot?.mode === 'browse_new' && (
+                <>
+                  {' · Страница: '}
+                  <strong className="font-mono tabular-nums text-slate-200">
+                    {snapshot.current_page}
+                  </strong>
+                </>
+              )}
+              {' · Следующий автозапуск: '}
               <strong className="font-mono tabular-nums text-slate-200">
                 {formatDateTime(nextScheduledRunAt)}
               </strong>
@@ -250,14 +267,12 @@ export function MonitorPage() {
         {counterCards.map((item) => (
           <div
             key={item.label}
-            className={`rounded-xl border px-3.5 py-2.5 ${
-              item.highlight
-                ? 'border-[#f5c518]/25 bg-[#161b26]'
-                : 'border-white/10 bg-[#131720]'
-            }`}
+            className="rounded-xl border border-white/10 bg-[#131720] px-3.5 py-2.5"
           >
             <div className="truncate text-[11px] font-medium text-slate-400">{item.label}</div>
-            <div className="mt-0.5 font-mono text-lg font-bold tabular-nums tracking-tight text-white">
+            <div
+              className={`mt-0.5 font-mono text-lg font-bold tabular-nums tracking-tight ${item.valueClass}`}
+            >
               {item.value}
             </div>
           </div>

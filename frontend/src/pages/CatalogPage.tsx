@@ -157,7 +157,7 @@ export function CatalogPage() {
           </div>
         </div>
 
-        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
           {/* Search */}
           <div className="relative flex-1 min-w-0">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -181,7 +181,7 @@ export function CatalogPage() {
           </div>
 
           {/* Platform filter */}
-          <div className="w-full lg:w-56 shrink-0">
+          <div className="w-full md:w-48 lg:w-56 shrink-0">
             <select
               value={platform}
               onChange={(e) =>
@@ -203,7 +203,7 @@ export function CatalogPage() {
           </div>
 
           {/* Sort field + direction */}
-          <div className="flex w-full shrink-0 items-center gap-2 lg:w-auto">
+          <div className="flex w-full shrink-0 items-center gap-2 md:w-auto">
             <select
               value={sortBy}
               onChange={(e) =>
@@ -213,7 +213,7 @@ export function CatalogPage() {
                 })
               }
               aria-label="Сортировка"
-              className="h-10 min-w-[195px] flex-1 whitespace-nowrap rounded-lg border border-white/10 bg-[#0e1118] px-3 text-sm text-slate-100 focus:border-[#f5c518]/60 focus:ring-2 focus:ring-[#f5c518]/15 focus:outline-none lg:flex-none"
+              className="h-10 min-w-[185px] flex-1 whitespace-nowrap rounded-lg border border-white/10 bg-[#0e1118] px-3 text-sm text-slate-100 focus:border-[#f5c518]/60 focus:ring-2 focus:ring-[#f5c518]/15 focus:outline-none md:flex-none"
             >
               {(Object.keys(SORT_LABELS) as SortBy[]).map((key) => (
                 <option key={key} value={key}>
@@ -247,7 +247,7 @@ export function CatalogPage() {
       )}
 
       {loading ? (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
           {Array.from({ length: 8 }).map((_, idx) => (
             <div
               key={idx}
@@ -267,7 +267,7 @@ export function CatalogPage() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
           {games.map((game) => {
             const summarySources = [
               { label: 'Критики', ok: game.critic_summary_status === 'ok' },
