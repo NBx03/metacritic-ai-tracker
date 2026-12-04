@@ -43,14 +43,21 @@ class Settings(BaseSettings):
     # LLM & Embeddings
     DEEPSEEK_API_KEY: str | None = Field(default=None, repr=False)
     DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
+    DEEPSEEK_MODEL: str = "deepseek-chat"
     OPENROUTER_API_KEY: str | None = Field(default=None, repr=False)
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
+    OPENROUTER_FALLBACK_MODEL: str = "deepseek/deepseek-chat"
+    OPENROUTER_EMBEDDING_MODEL: str = "openai/text-embedding-3-small"
 
     # Proxies
     PROXY_URL: str | None = Field(default=None, repr=False)
     METACRITIC_PROXY: str | None = Field(default=None, repr=False)
     YOUTUBE_PROXY: str | None = Field(default=None, repr=False)
     OPENROUTER_PROXY: str | None = Field(default=None, repr=False)
+
+    # YouTube
+    YOUTUBE_API_KEY: str | None = Field(default=None, repr=False)
+    YOUTUBE_COOKIES_FILE: str | None = None
 
     # Crawler & batching
     BATCH_SIZE: int = 20
