@@ -1,8 +1,8 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -61,10 +61,27 @@ class Settings(BaseSettings):
 
     # Crawler & batching
     BATCH_SIZE: int = 20
+    CRAWLER_WORKERS: int = 2
+    CRAWL_MAX_BROWSE_PAGES: int = 10
+    CRAWL_STALE_RUN_MINUTES: int = 25
     REQUEST_PAUSE_SECONDS: float = 1.1
     REQUEST_JITTER_SECONDS: float = 0.2
     RATE_LIMIT_COOLDOWN_SECONDS: int = 300
-    CRAWL_COOLDOWN_HOURS: int = 24
+    MANUAL_COOLDOWN_SECONDS: int = 90
+
+    # Scheduler & API
+    SCHEDULER_ENABLED: bool = True
+    SCHEDULER_INTERVAL_MINUTES: int = 60
+    CORS_ORIGINS: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()]
+        return ["http://localhost:5173"]
 
     def get_proxy_url(
         self,

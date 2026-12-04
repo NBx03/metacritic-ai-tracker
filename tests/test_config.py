@@ -38,6 +38,12 @@ def test_settings_proxy_fallback_and_overrides() -> None:
     assert cfg.get_openrouter_proxy() == "socks5://user:pass@proxy.local:1080"
     assert cfg.OPENROUTER_BASE_URL == "https://openrouter.ai/api/v1"
     assert cfg.BATCH_SIZE == 20
+    assert cfg.CRAWLER_WORKERS == 2
+    assert cfg.CRAWL_MAX_BROWSE_PAGES == 10
+    assert cfg.CRAWL_STALE_RUN_MINUTES == 25
+    assert cfg.MANUAL_COOLDOWN_SECONDS == 90
+    assert cfg.SCHEDULER_ENABLED is True
+    assert cfg.CORS_ORIGINS == ["http://localhost:5173"]
 
 
 def test_fixtures_directory_accessible() -> None:
