@@ -159,11 +159,14 @@ async def stream_crawler_events(request: Request) -> StreamingResponse:
     max_events: int | None = getattr(request.app.state, "sse_max_events", None)
 
     async def _event_stream() -> AsyncIterator[str]:
+        sent = 0
         async with orchestrator.monitor.subscription() as (snapshot, queue):
             yield _format_sse("snapshot", snapshot.model_dump(mode="json"))
-            sent_events = 1
+            sent += 1
+            if max_events is not None and sent >= max_events:
+                return
 
-            while max_events is None or sent_events < max_events:
+            while True:
                 if await request.is_disconnected():
                     break
                 try:
@@ -172,7 +175,9 @@ async def stream_crawler_events(request: Request) -> StreamingResponse:
                     yield ": ping\n\n"
                     continue
                 yield _format_sse(event.event, event.data)
-                sent_events += 1
+                sent += 1
+                if max_events is not None and sent >= max_events:
+                    return
 
     return StreamingResponse(
         _event_stream(),

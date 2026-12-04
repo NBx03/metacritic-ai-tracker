@@ -210,7 +210,6 @@ async def api_client(
                     await task
             app.state.crawl_task = None
             app.state.crawl_reserved = False
-            app.state.sse_max_events = None
             app.dependency_overrides.clear()
             await orch.close()
             await _truncate()
@@ -451,25 +450,28 @@ async def test_crawler_sse_events_initial_snapshot_and_logs(
     app.state.sse_heartbeat_seconds = 0.5
     app.state.sse_max_events = 1
 
-    async with client.stream("GET", "/api/crawler/events") as response:
-        assert response.status_code == 200
-        assert response.headers["content-type"].startswith("text/event-stream")
-        assert response.headers["cache-control"] == "no-cache"
-        assert response.headers["x-accel-buffering"] == "no"
+    try:
+        async with client.stream("GET", "/api/crawler/events") as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            assert response.headers["cache-control"] == "no-cache"
+            assert response.headers["x-accel-buffering"] == "no"
 
-        event_name: str | None = None
-        event_data: dict[str, object] | None = None
-        async for line in response.aiter_lines():
-            if line.startswith("event: "):
-                event_name = line.removeprefix("event: ").strip()
-            elif line.startswith("data: "):
-                event_data = json.loads(line.removeprefix("data: "))
-            elif line == "" and event_name is not None:
-                break
+            event_name: str | None = None
+            event_data: dict[str, object] | None = None
+            async for line in response.aiter_lines():
+                if line.startswith("event: "):
+                    event_name = line.removeprefix("event: ").strip()
+                elif line.startswith("data: "):
+                    event_data = json.loads(line.removeprefix("data: "))
+                elif line == "" and event_name is not None:
+                    break
 
-        assert event_name == "snapshot"
-        assert event_data is not None
-        assert len(event_data["workers"]) == settings.CRAWLER_WORKERS
-        assert event_data["logs"][-1]["message"] == "Bootstrapped SSE test log"
+            assert event_name == "snapshot"
+            assert event_data is not None
+            assert len(event_data["workers"]) == settings.CRAWLER_WORKERS
+            assert event_data["logs"][-1]["message"] == "Bootstrapped SSE test log"
+    finally:
+        app.state.sse_max_events = None
 
     assert orch.monitor.subscriber_count == 0
