@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.venv/
+.git/
+.gitignore
+.pytest_cache/
+.ruff_cache/
+**/__pycache__/
+**/*.pyc
+frontend/node_modules/
+frontend/dist/
+PROJECT_CONTEXT.md
+tests/
+covers_cache/

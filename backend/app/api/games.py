@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,8 +16,10 @@ from app.api.schemas import (
     PlatformFilterItemOut,
     SimilarGameOut,
 )
+from app.core.config import settings
 from app.db.models import Game, GamePlatform
 from app.db.session import get_db
+from app.services.covers import get_or_fetch_cover
 from app.services.similarity import find_similar_games
 
 router = APIRouter(prefix="/api", tags=["games"])
@@ -122,3 +126,25 @@ async def get_game_detail(
     detail = GameDetailOut.model_validate(game)
     detail.similar_games = [SimilarGameOut.model_validate(m.model_dump()) for m in similar]
     return detail
+
+
+@router.get("/games/{slug}/cover")
+async def get_game_cover(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    stmt = select(Game.cover_url).where(Game.slug == slug)
+    cover_url = (await db.execute(stmt)).scalar_one_or_none()
+    if not cover_url:
+        raise HTTPException(status_code=404, detail="Cover not found")
+
+    result = await get_or_fetch_cover(cover_url, cache_dir=Path(settings.COVERS_CACHE_DIR))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Cover unavailable")
+
+    file_path, media_type = result
+    return FileResponse(
+        path=file_path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=604800"},
+    )

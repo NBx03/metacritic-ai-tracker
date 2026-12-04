@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     SCHEDULER_ENABLED: bool = True
     SCHEDULER_INTERVAL_MINUTES: int = 60
     CORS_ORIGINS: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    COVERS_CACHE_DIR: str = "covers_cache"
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
